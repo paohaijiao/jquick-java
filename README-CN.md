@@ -14,7 +14,7 @@
 <p align="center">
   🌐 <a href="https://www.jquick.org">JQuick Website</a> ·
   📖 <a href="https://github.com/paohaijiao">GitHub</a> ·
-  📦 <a href="https://central.sonatype.com/artifact/io.github.paohaijiao/javelin">Maven Central</a>
+  📦 <a href="https://central.sonatype.com/artifact/io.github.paohaijiao/jquick-java">Maven Central</a>
 </p>
 
 <p align="center">
@@ -31,6 +31,26 @@
 </p>
 
 ---
+
+<p align="center">
+  <img src="docs/jquick-java-demo.gif" width="800" alt="JQuick Java 演示：XML 规则 → 自动生成 Mapper 接口 → Java 直接调用" />
+</p>
+<p align="center">
+  <i>XML 编写业务规则 · 自动生成 Mapper 接口 · Java 直接调用</i>
+</p>
+
+## 目录
+
+- [项目简介](#项目简介)
+- [30 秒速览](#30-秒速览)
+- [特性列表](#特性列表)
+- [IDEA 插件：JQuick Language Support](#idea-插件jquick-language-support)
+- [快速上手](#快速上手)
+- [Java 接口与 XML 规则](#java-接口与-xml-规则)
+- [语法参考](#语法参考)
+- [文档说明](#文档说明)
+- [贡献指南](#贡献指南)
+- [开源协议](#开源协议)
 
 ## 项目简介
 
@@ -50,6 +70,49 @@ JQuick Java 面向企业级存量环境设计：兼容 **Java 8 及以上版本*
 - 声明式低代码平台
 
 > 说明：JQuick Java **不是安全沙箱**。规则可以触达任意 Java 类，因此严禁执行来源不可信的脚本。内置的调用防护默认只拦截少数已知危险调用，生产环境请务必配置白名单。
+
+---
+
+## 30 秒速览
+
+**① 用 XML 声明规则** —— 类路径下的 `scoring-rules.xml`：
+
+```xml
+<javas namespace="com.github.paohaijiao.service.ScoringMapper">
+    <java name="scoreCapital" returnClass="int">
+        <![CDATA[
+            int def scoreCapital(double:actualCapital, double:registeredCapital) {
+                if (registeredCapital == 0) { return 0; }
+                double ratio = actualCapital / registeredCapital;
+                if (ratio >= 1.0)      { return 8; }
+                else if (ratio >= 0.5) { return 5; }
+                else                   { return 0; }
+            }
+        ]]>
+    </java>
+</javas>
+```
+
+**② 声明对应的接口** —— 实现在运行时自动生成：
+
+```java
+public interface ScoringMapper {
+
+    int scoreCapital(@Param("actualCapital") double actualCapital,
+                     @Param("registeredCapital") double registeredCapital);
+}
+```
+
+**③ 像普通 Java 方法一样调用：**
+
+```java
+ScoringMapper mapper = JQuickJava.create()
+        .createApi(ScoringMapper.class, "scoring-rules.xml");
+
+int score = mapper.scoreCapital(500, 500); // 8 —— 规则已执行，无需重启、无需重新部署
+```
+
+> 更多 40 个业务场景（信用评级、准入决策、阶梯定价、路由分发等）与 260 个可执行用例：[USE-CASES.md](USE-CASES.md)。
 
 ---
 
@@ -98,14 +161,69 @@ JQuick Java 提供配套的编辑器插件 **JQuick Language Support**。在编�
 </dependency>
 ```
 
-### 可运行示例
+### 招牌用法：XML 规则 + 接口
 
-下面的程序完整可运行：它在脚本中定义一个函数，并通过 `this` 完成调用。
+三个文件，无需编写任何实现类：
+
+**1. 在类路径下声明规则** —— `src/main/resources/scoring-rules.xml`：
+
+```xml
+<!DOCTYPE javas PUBLIC "-//PAOHAIJIAO//DTD API JAVA 1.0//EN"
+        "classpath:paohaijiao/dtd/Jquick-java.dtd">
+<javas namespace="com.example.demo.ScoreMapper">
+    <java name="scoreCapital" returnClass="int">
+        <![CDATA[
+            int def scoreCapital(double:actualCapital, double:registeredCapital) {
+                double ratio = actualCapital / registeredCapital;
+                if (ratio >= 1.0)      { return 8; }
+                else if (ratio >= 0.5) { return 5; }
+                else                   { return 0; }
+            }
+        ]]>
+    </java>
+</javas>
+```
+
+**2. 声明匹配的接口** —— `@Param` 按名称绑定参数：
+
+```java
+package com.example.demo;
+
+import com.github.paohaijiao.xml.param.Param;
+
+public interface ScoreMapper {
+
+    int scoreCapital(@Param("actualCapital") double actualCapital,
+                     @Param("registeredCapital") double registeredCapital);
+}
+```
+
+**3. 生成代理并直接调用：**
+
+```java
+package com.example.demo;
+
+import com.github.paohaijiao.xml.JQuickJava;
+
+public class QuickStart {
+    public static void main(String[] args) {
+        ScoreMapper mapper = JQuickJava.create()
+                .createApi(ScoreMapper.class, "scoring-rules.xml");
+        System.out.println(mapper.scoreCapital(500, 500)); // 8
+    }
+}
+```
+
+此后调整阈值只需修改 XML——无需重新编译，无需重启。`namespace` 必须与接口的全限定类名一致，每个 `<java name>` 必须对应一个接口方法；细节见 [Java 接口与 XML 规则](#java-接口与-xml-规则)。
+
+### 备选：内联脚本，零文件
+
+下面的程序同样完整可运行：它在脚本中定义一个函数，并通过 `this` 完成调用。
 
 ```java
 import com.github.paohaijiao.xml.JQuickJava;
 
-public class QuickStart {
+public class QuickStartInline {
     public static void main(String[] args) {
         Object result = JQuickJava.create()
                 .importPackage("java.lang.String", "type1")
@@ -126,6 +244,98 @@ public class QuickStart {
 ```
 
 执行 `mvn compile` 编译工程后，在编辑器中或命令行直接运行该类的入口方法即可。
+
+---
+
+## Java 接口与 XML 规则
+
+### XML 规则文件
+
+规则声明在 XML 文件中，并引用随包提供的文档类型定义：
+
+```xml
+<!DOCTYPE javas PUBLIC "-//PAOHAIJIAO//DTD API JAVA 1.0//EN"
+        "classpath:paohaijiao/dtd/Jquick-java.dtd">
+<javas namespace="com.example.demo.UserMapper">
+    <java name="sum" returnClass="int">
+        <![CDATA[
+            int def sum(int:a,int:b) {
+                return a+b;
+            }
+        ]]>
+    </java>
+</javas>
+```
+
+| 元素或属性 | 是否必需 | 含义 |
+|------------|----------|------|
+| `javas` | 必需 | 根元素，容纳全部规则方法 |
+| `javas@namespace` | 必需 | 接口的全限定类名，不匹配会立即失败 |
+| `java` | 必需 | 一条规则方法 |
+| `java@name` | 必需 | 接口方法名，必须完全一致 |
+| `java@returnClass` | 必需 | 仅作元数据，实际返回类型以接口方法签名为准 |
+| `java` 主体 | 必需 | 函数定义脚本，通常包裹在 `CDATA` 中 |
+
+文档类型定义还允许在 `java` 内嵌套 `if(test)`、`foreach(collection,item,open,close,separator)` 与 `choose/when(test)/otherwise` 元素；本仓库自带的规则文件均把逻辑直接写在 `CDATA` 中。
+
+### 接口绑定
+
+接口通过 `namespace` 与方法名同 XML 文件绑定，参数则通过 `@Param` 绑定：
+
+```java
+import com.github.paohaijiao.xml.param.Param;
+
+public interface UserMapper {
+
+    HashMap<String,String> all();
+
+    int sum(@Param("a") int a, @Param("b") int b);
+
+    int mul(@Param("a") int a, @Param("b") int b);
+}
+```
+
+不使用 `@Param` 时会退回按反射参数名绑定，因此建议始终保留该注解。
+
+### 统一入口
+
+| 接口方法 | 说明 |
+|----------|------|
+| `JQuickJava.create()` | 创建默认入口实例 |
+| `importPackage(qualifiedName, alias)` | 以显式别名声明引入 |
+| `importPackage(qualifiedName)` / `importPackages(qualifiedNames)` | 以自动推导的别名声明引入 |
+| `constant(name, value)` / `variable(name, value)` / `variables(Map)` | 初始化常量与上下文变量 |
+| `env(name, value)` / `envs(Map)` | 初始化运行期环境变量 |
+| `init(statement)` / `init(statements)` | 追加脚本级初始化语句 |
+| `rule(methodName, functionDefinition)` | 注册一条内联规则，等价于一个 `java` 元素 |
+| `rule(methodName, returnClass, functionDefinition)` / `rules(Map)` | 带元数据注册内联规则，或批量注册 |
+| `execute(scriptBody)` | 直接执行一段脚本 |
+| `buildScript(scriptBody)` | 拼接引入声明、初始化语句与脚本主体 |
+| `createApi(apiInterface)` | 生成仅由内联规则支撑的代理 |
+| `createApi(apiInterface, xmlPath)` | 生成由 XML 规则叠加内联规则支撑的代理 |
+| `getContext()` / `getEnvironment()` / `buildRuntimeEnvironment()` / `handler()` | 暴露上下文、环境变量与 XML 处理器 |
+
+### 内联规则与 XML 合并
+
+```java
+UserMapper userApi = JQuickJava.create()
+        .importPackage("java.lang.String", "type1")
+        .constant("base", 60)
+        .rule("sum", "int def sum(int:a,int:b){ return a+b; }")
+        .rule("mul", "type1 def mul(int:a,int:b){ int t=a*b; type1 p = java.lang.String::valueOf(int:t); return p; }")
+        .createApi(UserMapper.class);
+
+int sum = userApi.sum(1, 2); // 3
+int mul = userApi.mul(3, 4); // 12
+```
+
+当同时提供 XML 文件与内联规则时，同名方法以内联规则为准：
+
+```java
+UserMapper userApi = JQuickJava.create()
+        .rule("mul", "int def mul(int:a,int:b){ return a*b; }")
+        .createApi(UserMapper.class, "jquick-java.xml");
+```
 
 ---
 
@@ -346,100 +556,9 @@ Builtin::sum(int:1,int:2,int:3,int:4,int:5,int:6);
 
 ---
 
-## Java 接口与 XML 规则
-
-### XML 规则文件
-
-规则声明在 XML 文件中，并引用随包提供的文档类型定义：
-
-```xml
-<!DOCTYPE javas PUBLIC "-//PAOHAIJIAO//DTD API JAVA 1.0//EN"
-        "classpath:paohaijiao/dtd/Jquick-java.dtd">
-<javas namespace="com.example.demo.UserMapper">
-    <java name="sum" returnClass="int">
-        <![CDATA[
-            int def sum(int:a,int:b) {
-                return a+b;
-            }
-        ]]>
-    </java>
-</javas>
-```
-
-| 元素或属性 | 是否必需 | 含义 |
-|------------|----------|------|
-| `javas` | 必需 | 根元素，容纳全部规则方法 |
-| `javas@namespace` | 必需 | 接口的全限定类名，不匹配会立即失败 |
-| `java` | 必需 | 一条规则方法 |
-| `java@name` | 必需 | 接口方法名，必须完全一致 |
-| `java@returnClass` | 必需 | 仅作元数据，实际返回类型以接口方法签名为准 |
-| `java` 主体 | 必需 | 函数定义脚本，通常包裹在 `CDATA` 中 |
-
-文档类型定义还允许在 `java` 内嵌套 `if(test)`、`foreach(collection,item,open,close,separator)` 与 `choose/when(test)/otherwise` 元素；本仓库自带的规则文件均把逻辑直接写在 `CDATA` 中。
-
-### 接口绑定
-
-接口通过 `namespace` 与方法名同 XML 文件绑定，参数则通过 `@Param` 绑定：
-
-```java
-import com.github.paohaijiao.xml.param.Param;
-
-public interface UserMapper {
-
-    HashMap<String,String> all();
-
-    int sum(@Param("a") int a, @Param("b") int b);
-
-    int mul(@Param("a") int a, @Param("b") int b);
-}
-```
-
-不使用 `@Param` 时会退回按反射参数名绑定，因此建议始终保留该注解。
-
-### 统一入口
-
-| 接口方法 | 说明 |
-|----------|------|
-| `JQuickJava.create()` | 创建默认入口实例 |
-| `importPackage(qualifiedName, alias)` | 以显式别名声明引入 |
-| `importPackage(qualifiedName)` / `importPackages(qualifiedNames)` | 以自动推导的别名声明引入 |
-| `constant(name, value)` / `variable(name, value)` / `variables(Map)` | 初始化常量与上下文变量 |
-| `env(name, value)` / `envs(Map)` | 初始化运行期环境变量 |
-| `init(statement)` / `init(statements)` | 追加脚本级初始化语句 |
-| `rule(methodName, functionDefinition)` | 注册一条内联规则，等价于一个 `java` 元素 |
-| `rule(methodName, returnClass, functionDefinition)` / `rules(Map)` | 带元数据注册内联规则，或批量注册 |
-| `execute(scriptBody)` | 直接执行一段脚本 |
-| `buildScript(scriptBody)` | 拼接引入声明、初始化语句与脚本主体 |
-| `createApi(apiInterface)` | 生成仅由内联规则支撑的代理 |
-| `createApi(apiInterface, xmlPath)` | 生成由 XML 规则叠加内联规则支撑的代理 |
-| `getContext()` / `getEnvironment()` / `buildRuntimeEnvironment()` / `handler()` | 暴露上下文、环境变量与 XML 处理器 |
-
-### 内联规则与 XML 合并
-
-```java
-UserMapper userApi = JQuickJava.create()
-        .importPackage("java.lang.String", "type1")
-        .constant("base", 60)
-        .rule("sum", "int def sum(int:a,int:b){ return a+b; }")
-        .rule("mul", "type1 def mul(int:a,int:b){ int t=a*b; type1 p = java.lang.String::valueOf(int:t); return p; }")
-        .createApi(UserMapper.class);
-
-int sum = userApi.sum(1, 2); // 3
-int mul = userApi.mul(3, 4); // 12
-```
-
-当同时提供 XML 文件与内联规则时，同名方法以内联规则为准：
-
-```java
-UserMapper userApi = JQuickJava.create()
-        .rule("mul", "int def mul(int:a,int:b){ return a*b; }")
-        .createApi(UserMapper.class, "jquick-java.xml");
-```
-
----
-
 ## 文档说明
 
+- [USE-CASES.md](USE-CASES.md)——40 个业务场景（信用评级、准入决策、阶梯定价、路由分发等）与 260 个可执行用例
 - `src/test/java` 目录——覆盖全部能力的可执行示例，例如 `JQuickJavaTest`、`JStaticMethodInvocationTest`、`JInstanceMethodInvocationTest`、`JConstructorMethodInvocationTest`、`JLiteral1Test`、`JLogicalTest`、`JForTest`、`JImportTest`
 - `src/test/resources` 目录——真实规则文件：`jquick-java.xml`、`rules.xml`、`scoring-rules.xml`、`credit-score.xml`
 - `src/main/resources/paohaijiao/dtd/Jquick-java.dtd`——XML 规则的文档类型定义

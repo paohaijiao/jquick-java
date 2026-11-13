@@ -14,7 +14,7 @@
 <p align="center">
   🌐 <a href="https://www.jquick.org">JQuick Website</a> ·
   📖 <a href="https://github.com/paohaijiao">GitHub</a> ·
-  📦 <a href="https://central.sonatype.com/artifact/io.github.paohaijiao/javelin">Maven Central</a>
+  📦 <a href="https://central.sonatype.com/artifact/io.github.paohaijiao/jquick-java">Maven Central</a>
 </p>
 
 <p align="center">
@@ -32,7 +32,25 @@
 
 ---
 
+<p align="center">
+  <img src="docs/jquick-java-demo.gif" width="800" alt="JQuick Java demo: XML rules to Mapper interface to plain Java call" />
+</p>
+<p align="center">
+  <i>Write rules in XML · get a Mapper interface for free · call it like plain Java</i>
+</p>
 
+## Table of Contents
+
+- [Introduction](#introduction)
+- [30-Second Quick Look](#30-second-quick-look)
+- [Features](#features)
+- [IDEA Plugin: JQuick Language Support](#idea-plugin-jquick-language-support)
+- [Quick Start](#quick-start)
+- [Java API and XML Rules](#java-api-and-xml-rules)
+- [Syntax Reference](#syntax-reference)
+- [Documentation](#documentation)
+- [Contributing](#contributing)
+- [License](#license)
 
 ## Introduction
 
@@ -52,6 +70,49 @@ Typical scenarios:
 - Declarative low-code platforms
 
 > Note: JQuick Java is **not** a security sandbox. Rules can reach arbitrary Java classes, therefore scripts from untrusted sources must never be executed. The built-in invocation guard blocks only a small set of known dangerous calls by default; configure a white list in production.
+
+---
+
+## 30-Second Quick Look
+
+**① Write the rule in XML** — `scoring-rules.xml` on the classpath:
+
+```xml
+<javas namespace="com.github.paohaijiao.service.ScoringMapper">
+    <java name="scoreCapital" returnClass="int">
+        <![CDATA[
+            int def scoreCapital(double:actualCapital, double:registeredCapital) {
+                if (registeredCapital == 0) { return 0; }
+                double ratio = actualCapital / registeredCapital;
+                if (ratio >= 1.0)      { return 8; }
+                else if (ratio >= 0.5) { return 5; }
+                else                   { return 0; }
+            }
+        ]]>
+    </java>
+</javas>
+```
+
+**② Declare the interface** — the implementation is generated at runtime:
+
+```java
+public interface ScoringMapper {
+
+    int scoreCapital(@Param("actualCapital") double actualCapital,
+                     @Param("registeredCapital") double registeredCapital);
+}
+```
+
+**③ Call it like plain Java:**
+
+```java
+ScoringMapper mapper = JQuickJava.create()
+        .createApi(ScoringMapper.class, "scoring-rules.xml");
+
+int score = mapper.scoreCapital(500, 500); // 8 — rule executed, no restart, no redeploy
+```
+
+> 40 more business scenarios (credit rating, admission decisions, tiered pricing, routing …) with 260 executable cases: [USE-CASES.md](USE-CASES.md).
 
 ---
 
@@ -100,14 +161,69 @@ The plugin provides first-class editing support for `.jquick` rule scripts:
 </dependency>
 ```
 
-### Runnable demo
+### The signature flow: XML rules + interface
 
-The program below is complete and runnable: it declares a function in JQuick script and calls it through `this`.
+Three files, no boilerplate implementation anywhere:
+
+**1. Declare the rule on the classpath** — `src/main/resources/scoring-rules.xml`:
+
+```xml
+<!DOCTYPE javas PUBLIC "-//PAOHAIJIAO//DTD API JAVA 1.0//EN"
+        "classpath:paohaijiao/dtd/Jquick-java.dtd">
+<javas namespace="com.example.demo.ScoreMapper">
+    <java name="scoreCapital" returnClass="int">
+        <![CDATA[
+            int def scoreCapital(double:actualCapital, double:registeredCapital) {
+                double ratio = actualCapital / registeredCapital;
+                if (ratio >= 1.0)      { return 8; }
+                else if (ratio >= 0.5) { return 5; }
+                else                   { return 0; }
+            }
+        ]]>
+    </java>
+</javas>
+```
+
+**2. Declare the matching interface** — `@Param` binds arguments by name:
+
+```java
+package com.example.demo;
+
+import com.github.paohaijiao.xml.param.Param;
+
+public interface ScoreMapper {
+
+    int scoreCapital(@Param("actualCapital") double actualCapital,
+                     @Param("registeredCapital") double registeredCapital);
+}
+```
+
+**3. Build the proxy and call:**
+
+```java
+package com.example.demo;
+
+import com.github.paohaijiao.xml.JQuickJava;
+
+public class QuickStart {
+    public static void main(String[] args) {
+        ScoreMapper mapper = JQuickJava.create()
+                .createApi(ScoreMapper.class, "scoring-rules.xml");
+        System.out.println(mapper.scoreCapital(500, 500)); // 8
+    }
+}
+```
+
+Adjusting a threshold is now an XML edit — no rebuild, no restart. The `namespace` must match the interface's fully qualified name, and every `<java name>` must match an interface method; details in [Java API and XML Rules](#java-api-and-xml-rules).
+
+### Alternative: inline script, no files
+
+The program below is also complete and runnable: it declares a function in JQuick script and calls it through `this`.
 
 ```java
 import com.github.paohaijiao.xml.JQuickJava;
 
-public class QuickStart {
+public class QuickStartInline {
     public static void main(String[] args) {
         Object result = JQuickJava.create()
                 .importPackage("java.lang.String", "type1")
@@ -128,6 +244,98 @@ public class QuickStart {
 ```
 
 Compile the project with `mvn compile` and run the class from your IDE or command line.
+
+---
+
+## Java API and XML Rules
+
+### XML rule file
+
+Rules are declared in an XML file that uses the bundled DTD:
+
+```xml
+<!DOCTYPE javas PUBLIC "-//PAOHAIJIAO//DTD API JAVA 1.0//EN"
+        "classpath:paohaijiao/dtd/Jquick-java.dtd">
+<javas namespace="com.example.demo.UserMapper">
+    <java name="sum" returnClass="int">
+        <![CDATA[
+            int def sum(int:a,int:b) {
+                return a+b;
+            }
+        ]]>
+    </java>
+</javas>
+```
+
+| Element or attribute | Required | Meaning |
+|----------------------|----------|---------|
+| `javas` | yes | root element holding all rule methods |
+| `javas@namespace` | yes | fully qualified name of the API interface; a mismatch fails fast |
+| `java` | yes | one rule method |
+| `java@name` | yes | name of the interface method, must match exactly |
+| `java@returnClass` | yes | metadata only, the actual return type comes from the interface method signature |
+| `java` body | yes | the JQuick function definition, usually wrapped in `CDATA` |
+
+The DTD also allows `if(test)`, `foreach(collection,item,open,close,separator)` and `choose/when(test)/otherwise` elements to be nested inside `java`; the rule files shipped with this repository declare their logic directly inside `CDATA`.
+
+### Interface binding
+
+The interface is bound to the XML file through `namespace` plus the method name, and arguments are bound by `@Param`:
+
+```java
+import com.github.paohaijiao.xml.param.Param;
+
+public interface UserMapper {
+
+    HashMap<String,String> all();
+
+    int sum(@Param("a") int a, @Param("b") int b);
+
+    int mul(@Param("a") int a, @Param("b") int b);
+}
+```
+
+Without `@Param` the binding falls back to the reflective parameter name, so keeping the annotation is recommended.
+
+### Unified entry point
+
+| API | Description |
+|-----|-------------|
+| `JQuickJava.create()` | creates the default entry point |
+| `importPackage(qualifiedName, alias)` | declares an import with an explicit alias |
+| `importPackage(qualifiedName)` / `importPackages(qualifiedNames)` | declares imports with an auto-derived alias |
+| `constant(name, value)` / `variable(name, value)` / `variables(Map)` | initializes constants and context variables |
+| `env(name, value)` / `envs(Map)` | initializes runtime environment entries |
+| `init(statement)` / `init(statements)` | appends script level initialization statements |
+| `rule(methodName, functionDefinition)` | registers one inline rule, equivalent to a `java` element |
+| `rule(methodName, returnClass, functionDefinition)` / `rules(Map)` | inline rule registration with metadata, or in batch |
+| `execute(scriptBody)` | executes a JQuick script directly |
+| `buildScript(scriptBody)` | assembles imports, initialization statements and the script body |
+| `createApi(apiInterface)` | builds a proxy backed by inline rules only |
+| `createApi(apiInterface, xmlPath)` | builds a proxy backed by XML rules plus inline rules |
+| `getContext()` / `getEnvironment()` / `buildRuntimeEnvironment()` / `handler()` | exposes the context, environment and XML handler |
+
+### Inline rules and XML merge
+
+```java
+UserMapper userApi = JQuickJava.create()
+        .importPackage("java.lang.String", "type1")
+        .constant("base", 60)
+        .rule("sum", "int def sum(int:a,int:b){ return a+b; }")
+        .rule("mul", "type1 def mul(int:a,int:b){ int t=a*b; type1 p = java.lang.String::valueOf(int:t); return p; }")
+        .createApi(UserMapper.class);
+
+int sum = userApi.sum(1, 2); // 3
+int mul = userApi.mul(3, 4); // 12
+```
+
+When both an XML file and inline rules are supplied, the inline rule wins for the same method name:
+
+```java
+UserMapper userApi = JQuickJava.create()
+        .rule("mul", "int def mul(int:a,int:b){ return a*b; }")
+        .createApi(UserMapper.class, "jquick-java.xml");
+```
 
 ---
 
@@ -348,100 +556,9 @@ The function library itself is delivered by the [jquick-transform-function](http
 
 ---
 
-## Java API and XML Rules
-
-### XML rule file
-
-Rules are declared in an XML file that uses the bundled DTD:
-
-```xml
-<!DOCTYPE javas PUBLIC "-//PAOHAIJIAO//DTD API JAVA 1.0//EN"
-        "classpath:paohaijiao/dtd/Jquick-java.dtd">
-<javas namespace="com.example.demo.UserMapper">
-    <java name="sum" returnClass="int">
-        <![CDATA[
-            int def sum(int:a,int:b) {
-                return a+b;
-            }
-        ]]>
-    </java>
-</javas>
-```
-
-| Element or attribute | Required | Meaning |
-|----------------------|----------|---------|
-| `javas` | yes | root element holding all rule methods |
-| `javas@namespace` | yes | fully qualified name of the API interface; a mismatch fails fast |
-| `java` | yes | one rule method |
-| `java@name` | yes | name of the interface method, must match exactly |
-| `java@returnClass` | yes | metadata only, the actual return type comes from the interface method signature |
-| `java` body | yes | the JQuick function definition, usually wrapped in `CDATA` |
-
-The DTD also allows `if(test)`, `foreach(collection,item,open,close,separator)` and `choose/when(test)/otherwise` elements to be nested inside `java`; the rule files shipped with this repository declare their logic directly inside `CDATA`.
-
-### Interface binding
-
-The interface is bound to the XML file through `namespace` plus the method name, and arguments are bound by `@Param`:
-
-```java
-import com.github.paohaijiao.xml.param.Param;
-
-public interface UserMapper {
-
-    HashMap<String,String> all();
-
-    int sum(@Param("a") int a, @Param("b") int b);
-
-    int mul(@Param("a") int a, @Param("b") int b);
-}
-```
-
-Without `@Param` the binding falls back to the reflective parameter name, so keeping the annotation is recommended.
-
-### Unified entry point
-
-| API | Description |
-|-----|-------------|
-| `JQuickJava.create()` | creates the default entry point |
-| `importPackage(qualifiedName, alias)` | declares an import with an explicit alias |
-| `importPackage(qualifiedName)` / `importPackages(qualifiedNames)` | declares imports with an auto-derived alias |
-| `constant(name, value)` / `variable(name, value)` / `variables(Map)` | initializes constants and context variables |
-| `env(name, value)` / `envs(Map)` | initializes runtime environment entries |
-| `init(statement)` / `init(statements)` | appends script level initialization statements |
-| `rule(methodName, functionDefinition)` | registers one inline rule, equivalent to a `java` element |
-| `rule(methodName, returnClass, functionDefinition)` / `rules(Map)` | inline rule registration with metadata, or in batch |
-| `execute(scriptBody)` | executes a JQuick script directly |
-| `buildScript(scriptBody)` | assembles imports, initialization statements and the script body |
-| `createApi(apiInterface)` | builds a proxy backed by inline rules only |
-| `createApi(apiInterface, xmlPath)` | builds a proxy backed by XML rules plus inline rules |
-| `getContext()` / `getEnvironment()` / `buildRuntimeEnvironment()` / `handler()` | exposes the context, environment and XML handler |
-
-### Inline rules and XML merge
-
-```java
-UserMapper userApi = JQuickJava.create()
-        .importPackage("java.lang.String", "type1")
-        .constant("base", 60)
-        .rule("sum", "int def sum(int:a,int:b){ return a+b; }")
-        .rule("mul", "type1 def mul(int:a,int:b){ int t=a*b; type1 p = java.lang.String::valueOf(int:t); return p; }")
-        .createApi(UserMapper.class);
-
-int sum = userApi.sum(1, 2); // 3
-int mul = userApi.mul(3, 4); // 12
-```
-
-When both an XML file and inline rules are supplied, the inline rule wins for the same method name:
-
-```java
-UserMapper userApi = JQuickJava.create()
-        .rule("mul", "int def mul(int:a,int:b){ return a*b; }")
-        .createApi(UserMapper.class, "jquick-java.xml");
-```
-
----
-
 ## Documentation
 
+- [USE-CASES.md](USE-CASES.md) — 40 business scenarios (credit rating, admission decisions, tiered pricing, routing …) with 260 executable cases
 - `src/test/java` — executable examples for every feature, for example `JQuickJavaTest`, `JStaticMethodInvocationTest`, `JInstanceMethodInvocationTest`, `JConstructorMethodInvocationTest`, `JLiteral1Test`, `JLogicalTest`, `JForTest`, `JImportTest`
 - `src/test/resources` — real rule files: `jquick-java.xml`, `rules.xml`, `scoring-rules.xml`, `credit-score.xml`
 - `src/main/resources/paohaijiao/dtd/Jquick-java.dtd` — the XML rule grammar
